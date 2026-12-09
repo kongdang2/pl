@@ -4,7 +4,10 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..', '..');
 const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const chat = idx.slice(idx.indexOf('<button id="chFab"'), idx.indexOf('</section>', idx.indexOf('id="chCard"')) + 10);
+// 챗봇 단추는 위 메뉴 줄 안(12-09), 챗봇 창은 본문 끝 — 둘을 따로 떼어 메뉴 줄 껍데기에 단추를 넣는다
+const fabHtml = idx.slice(idx.indexOf('<button id="chFab"'), idx.indexOf('</button>', idx.indexOf('<button id="chFab"')) + 9);
+const chat = '<header id="bar"><b class="brand">손익추정 웹</b><span class="grow"></span>' + fabHtml + '</header>'
+  + idx.slice(idx.indexOf('<section class="card chat chat-pop" id="chCard"'), idx.indexOf('</section>', idx.indexOf('id="chCard"')) + 10);
 const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 const js = fs.readFileSync(path.join(root, 'channel.js'), 'utf8');
 const T = (min) => new Date(Date.now() - (60 - min) * 60000).toISOString();
@@ -56,6 +59,11 @@ const html = '<!doctype html><meta charset="utf-8"><style>' + css + '</style><di
   const ok = (name, c, extra) => { console.log((c ? 'PASS ' : 'FAIL ') + name + (c ? '' : ' ' + JSON.stringify(extra))); if (!c) fail++; };
   const txt = (s) => pg.$$eval(s, (xs) => xs.map((x) => x.textContent));
   await pg.evaluate(() => window.SonikChannel.mount(window.__sb, { role: 'admin', email: 'h@x' }));
+  { // 외부 검토 12-09 5번: 챗봇 단추가 위 메뉴 줄 안에 있고, 화면 오른쪽 아래에 떠 있지 않다
+    const f = await pg.evaluate(() => { const b = document.getElementById('chFab'), r = b.getBoundingClientRect(), bar = document.getElementById('bar').getBoundingClientRect();
+      return { inBar: !!b.closest('#bar'), pos: getComputedStyle(b).position, top: r.top, bottom: r.bottom, barBottom: bar.bottom, vh: innerHeight }; });
+    ok('챗봇 단추 = 위 메뉴 줄 안(오른쪽 아래에 뜨지 않음)', f.inBar && f.pos !== 'fixed' && f.bottom <= f.barBottom + 1 && f.bottom < f.vh / 2, f);
+  }
   await pg.click('#chFab'); await pg.waitForSelector('.cm'); await pg.waitForTimeout(150);
 
   if (process.env.SHOT) { await pg.click('#chSize'); await pg.waitForTimeout(100); await pg.screenshot({ path: process.env.SHOT }); await pg.click('#chSize'); }
