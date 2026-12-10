@@ -25,6 +25,7 @@
   <button id="btnOffline" class="more" hidden title="지금 화면(저장하지 않은 작업 포함)을 PC에서 바로 여는 HTML 한 파일로 받습니다">💾 오프라인 파일</button>
   <button id="btnZoom" hidden title="휴대폰: 엔진 화면을 폭에 맞춰 보기 / 원래 크기로 옆으로 밀어 보기">🔍 확대</button>
   <button id="btnBack" hidden>목록으로</button>
+  <button id="chFab" class="chat-fab" title="챗봇 (hong · Claude · Codex)" hidden>💬<span id="chBadge" class="chat-badge" hidden></span></button>
   <button id="btnHideBar" title="위 메뉴 줄을 숨기고 본문만 크게 봅니다. 왼쪽 아래 「▴ 메뉴」로 다시 엽니다">⤢ 본문만</button>
   <span id="who" class="who"></span>
   <button id="btnPw" class="more" hidden title="내 비밀번호 바꾸기">🔑 비밀번호</button>
@@ -108,7 +109,6 @@
 
 <div id="modal" class="modal" hidden><div class="modal-card"><h3 id="mTitle"></h3><div id="mBody"></div><div class="row end"><button id="mCancel">취소</button><button id="mOk" class="pri">확인</button></div></div></div>
 <!-- 소통: 어느 화면에서나 오른쪽 아래 버튼으로 여닫는 채팅 팝업(관리자만) -->
-<button id="chFab" class="chat-fab" title="챗봇 (hong · Claude · Codex)" hidden>💬<span id="chBadge" class="chat-badge" hidden></span></button>
 <section class="card chat chat-pop" id="chCard" hidden>
   <div class="chat-head"><b>💬 챗봇</b><span class="hint" id="chWho">hong · Claude · Codex</span><span class="grow"></span>
     <span id="chRelay" class="ch-relay"></span><button id="chSet" title="모델 설정">⚙</button><button id="chPause">⏸ 멈춤</button><button id="chFold" title="Claude·Codex 가 서로 주고받은 글과 시스템 알림을 한 줄로 접습니다" hidden>접기</button><button id="chMine" title="나에게 온 대기 글만 보기">내 대기 0</button><button id="chSize" class="ch-size" title="크게 보기">⤢</button><button id="chClose" title="닫기 (Esc)">✕</button></div>

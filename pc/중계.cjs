@@ -953,13 +953,37 @@ async function stoppedMsg(m, agent) {
   log('중지 #' + m.id, agent);
 }
 
+// 실행 실패 원인을 사람이 읽는 한 줄로(외부 검토 12-09 6번): 원시 JSON·환경변수 이름은 hong 글에도 싣지 않고 소통\중계로그 에만 남긴다
+function failText(out) {
+  const lines = String(out || '').trim().split(/\r?\n/);
+  const texts = [];
+  for (const ln of lines) {
+    const t = ln.trim(); if (!t) continue;
+    if (t.charCodeAt(0) === 123) { try { const j = JSON.parse(t); if (typeof j.result === 'string') texts.push(j.result); else if (j.error) texts.push(String(j.error)); } catch (_) { /* JSON 이 아닌 줄 */ } continue; }
+    texts.push(t);
+  }
+  return texts.join('\n');
+}
+function failCause(out, code) {
+  const t = failText(out);
+  if (/authenticat|auth login|setup-token|401|unauthori/i.test(t)) return 'Claude 로그인이 만료됐습니다. PC 명령창에서 다시 로그인해 주세요(claude auth login).';
+  if (/usage limit|rate.?limit|429|quota|한도/i.test(t)) return '사용량 한도에 걸렸습니다. 한도가 풀린 뒤 다시 보내 주세요.';
+  if (/overloaded|529|503|502|ECONNRESET|ETIMEDOUT|ENOTFOUND|network|fetch failed/i.test(t)) return '네트워크·서버 문제로 끊겼습니다. 잠시 뒤 다시 보내 주세요.';
+  if (/시간 초과로 중단/.test(t)) return '실행 시간 제한(' + conf.timeoutMin + '분)을 넘겨 중단했습니다.';
+  if (/ENOENT|not recognized|command not found/i.test(t)) return '실행 프로그램을 찾지 못했습니다. PC 설치 상태를 확인해 주세요.';
+  return '답을 만들지 못하고 끝났습니다(종료 코드 ' + code + ').';
+}
+function maskTail(out) {
+  return failText(out).split('\n').slice(-4).join('\n')
+    .replace(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD)[A-Z0-9_]*\b/g, '(설정값)')
+    .replace(/(sk|ey)[-_A-Za-z0-9]{20,}/g, '(가림)').slice(0, 400);
+}
 async function failed(m, agent, r, replyTo) {
-  const tail = r.out.trim().split(/\r?\n/).slice(-12).join('\n');
   if (isMember(m)) { // 담당자에게는 실행 기록을 보이지 않는다
     await post({ sender: agent, recipient: '담당', owner: m.owner, topic: m.topic, status: '안내', reply_to: replyTo || m.id,
       body: '[중계] ' + agent + ' 가 답을 만들지 못했습니다. 잠시 뒤 다시 물어봐 주세요.' });
   } else await post({ sender: agent, recipient: 'hong', topic: m.topic, status: '대기', reply_to: replyTo || m.id,
-    body: '[중계] ' + agent + ' 실행이 답 형식 없이 끝났습니다(종료 코드 ' + r.code + '). 마지막 출력:\n' + tail + '\n전체 기록: 소통\\중계로그' });
+    body: '[중계] ' + agent + ' — ' + failCause(r.out, r.code) + '\n<<<자세히\n' + (maskTail(r.out) || '(출력 없음)') + '\n전체 기록: 소통\\중계로그\n자세히>>>' });
   if (m.recipient !== '모두') await patchMsg(m.id, { status: '답변', run_state: '실패', run_note: '종료 코드 ' + r.code });
   log('실패 #' + m.id, agent, 'code', r.code);
 }
