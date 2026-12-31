@@ -101,6 +101,11 @@
     $('btnOffline').hidden = !inEngine;
     $('btnZoom').hidden = !inEngine;
     $('btnMerge').hidden = !(inEngine && st.newer && !(st.open && st.open.preview));
+    // 공용 확정 원장: 원장과 다른 달이 있으면 「확정 받기 N」, 관리자는 「공용 확정 올리기」(⋯ 안)
+    const ledOk = !!(inEngine && st.led && st.open && modeOf(st.open) === 'sonik' && !st.open.preview), ledN = ledOk ? st.led.diff.length : 0;
+    $('btnLedger').hidden = !ledN;
+    if (ledN) { $('btnLedger').textContent = '⇩ 확정 받기 ' + ledN; $('btnLedger').title = '공용 확정과 다른 달 ' + ledN + '개(' + st.led.diff.map((r) => r.ym).join(', ') + '). 누르면 차이를 보고 받을 수 있습니다' + (st.open.report_at ? ' (보고본이라 열 때 자동으로 묻지 않습니다)' : ''); }
+    $('btnLedgerUp').hidden = !(ledOk && st.me && st.me.role === 'admin');
     if (st.newer) $('btnMerge').title = (st.newer.name ? st.newer.name + ' · ' : '') + (st.newer.at ? fmtT(st.newer.at) + ' 저장본을 지금 화면에 합칩니다' : '최신 저장본을 지금 화면에 합칩니다');
     const K = st.open ? KIND(st.open) : '';
     // 사업계획을 열었거나 사업계획 목록을 보고 있으면 제목도 「사업계획 시스템」(hong 11/05)
@@ -887,7 +892,7 @@
     if (full) { c.screen = sc.text; c.cut = sc.cut; c.dirty = !!st.dirty; }
     return c;
   }
-  function unmount() { presStop(); prevWatchStop(); st.prevSrc = null; st.prevNewer = null; st.base = null; st.conf0 = null; st.newer = null; st.peers = []; if (window.SonikChannel && window.SonikChannel.setContext) window.SonikChannel.setContext(null); navStop(); try { rqClose(true); } catch (e) { console.warn('수정요청 패널 정리 실패', e); } if (st.mounted) { st.mounted.dispose(); st.mounted = null; } $('engineBox').innerHTML = ''; st.open = null; }
+  function unmount() { presStop(); prevWatchStop(); st.prevSrc = null; st.prevNewer = null; st.base = null; st.conf0 = null; st.led = null; st.newer = null; st.peers = []; if (window.SonikChannel && window.SonikChannel.setContext) window.SonikChannel.setContext(null); navStop(); try { rqClose(true); } catch (e) { console.warn('수정요청 패널 정리 실패', e); } if (st.mounted) { st.mounted.dispose(); st.mounted = null; } $('engineBox').innerHTML = ''; st.open = null; }
   // 추정자료 삭제(관리자만): 저장 파일·이전 저장(백업)까지 지운다. 되돌릴 수 없다
   // 추정자료명 바꾸기(hong 11/03): 관리자는 모든 자료, 작성자는 내가 웹에 만든 자료만(DB 함수 sk_rename_snapshot 이 다시 확인)
   const canRename = (s) => !!st.me && (st.me.role === 'admin' || (st.me.role === 'writer' && s.source === 'web' && s.author_email === st.me.email));
@@ -1118,6 +1123,7 @@
       const n = r.verify ? r.verify.diffs.length : null;
       log('open', s.id, (backup ? 'rev=' + backup.rev + ' ' : '') + (n == null ? 'verify 없음' : ('diffs=' + n)));
       if (!backup && !pv) await linkAfterOpen(s);
+      if (!pv) setTimeout(() => { if (st.open === s || (st.open && st.open.id === s.id)) ledgerOpen(!backup); }, 1700); // 공용 확정과 다른 달이 있으면 알림(확정 비교 기준을 잡은 뒤)
       // 개요가 비었거나 마지막 저장보다 오래됐으면(저장 때 기록이 빠짐·PC 파일 올리기) 연 김에 다시 채운다 — 자료 파일은 저장하지 않음(hong 11/21)
       if (!backup && !pv && canWrite() && summaryStale(s)) setTimeout(() => { if (st.open && st.open.id === s.id && !st.open.backupOf) saveSummary(s.id, 'open').then((ok) => { if (ok) log('summary_heal', s.id, '개요 ' + ((s.summary && s.summary.at) || '없음') + ' < 저장 ' + (s.updated_at || '')); }); }, 1500);
       if (pv) toast('수정 엔진 미리보기입니다. 저장되지 않습니다.', 6000);
@@ -1197,11 +1203,12 @@
       }
       // 확정 자료가 바뀌었으면 저장 전에 바뀐 칸을 보여 주고 묻는다(hong 11-27). 취소하면 저장하지 않고 화면은 그대로 둔다
       const cc = confChanges(db);
-      let confNote = '';
+      let confNote = '', ledCh = null;
       if (cc) {
         busy(null);
         if (!(await askConfChange(cc))) { toast('저장하지 않았습니다. 화면은 그대로입니다.', 6000); log('conf_cancel', st.open.id || null, cc.note); return; }
         confNote = ' ' + cc.note; busy('저장하는 중…');
+        try { const c0 = JSON.parse(st.conf0); ledCh = { conf0: c0, list: CC.diff(c0, db.confirmed == null ? null : db.confirmed), mine: db.confirmed, baseYm: db.baseYm, mode: db.mode }; } catch (_) { ledCh = null; } // 내가 고친 확정 칸(공용 확정에 얹을 것)
       }
       if (memo === null) {
         // 그사이 다른 창·다른 사람이 저장했으면(CONFLICT) 최신 판에 내가 바꾼 칸만 얹어 다시 저장한다(hong 11/04, 최대 3번)
@@ -1248,6 +1255,9 @@
         toast('새 ' + RO(KIND(st.open)) + ' 저장했습니다. 다음 저장부터는 여기에 덮어씁니다.', 5000);
       }
       renderBar();
+      // 확정을 고쳐 저장했으면 공용 확정(원장)의 그 달에도 고친 칸을 얹는다(hong 12-31). 실패해도 저장은 끝난 상태
+      if (ledCh && st.open && st.open.id) { busy('공용 확정 갱신 중…'); try { const ln = await ledgerPush(ledCh, st.open.id); if (ln) toast('저장했습니다. ' + ln, 9000); } catch (e) { toast('저장은 했지만 공용 확정은 갱신하지 못했습니다: ' + (e.message || e), 9000); } }
+      ledgerScan();
       if (st.open && st.open.id) saveSummary(st.open.id, 'save'); // 목록 「개요」 (기다리지 않음)
       if (st.open && st.open.id) { const did = st.open.id; setTimeout(() => { if (st.open && st.open.id === did) saveDigest(did); }, 300); } // 판매 요약(판매담당 점검용, 기다리지 않음)
     } catch (e) { toast(e.message, 8000); }
@@ -1256,6 +1266,8 @@
   $('btnSave').onclick = () => saveFromEngine(false);
   $('btnSaveNew').onclick = () => saveFromEngine(true);
   $('btnMerge').onclick = () => applyLatest();
+  $('btnLedger').onclick = () => ledgerReceive(false);
+  $('btnLedgerUp').onclick = () => ledgerUpload();
   $('btnOffline').onclick = downloadOffline;
   $('btnEngDl').onclick = downloadEngine;
 
@@ -1301,6 +1313,156 @@
     const go = await p;
     $('mOk').textContent = '확인'; card.classList.remove('wide');
     return go;
+  }
+  // ── 공용 확정 원장(hong 12-31 B안) ──────────────────
+  // 서버 표 sk_confirmed 에 달마다 확정 자료 한 벌(원장)을 둔다. 손익추정 저장본만 대상(사업계획은 「전년 다시 받기」가 따로 있다).
+  //  · 열 때: 원장과 지문이 다른 달이 있으면 차이를 보여 주고 「받기」/「이번엔 그대로」(보고본은 묻지 않고 위 단추만). 받아도 저장해야 남는다
+  //  · 저장: 확정 변경 확인 창에서 「이대로 저장」한 칸을 원장의 그 달에 얹는다. 원장에 아직 없는 달은 새로 들어온 달일 때만 통째로 올린다
+  //  · 관리자 「공용 확정 올리기」: 지금 연 저장본의 확정을 원장으로 올린다(처음 한 번, 또는 원장을 통째로 맞출 때)
+  // 표가 없으면(SQL 030 실행 전) 아무것도 하지 않는다. 달 떼기·붙이기·지문 = confirmed-ledger.js
+  const LG = window.SonikLedger;
+  const LED_COLS = 'ym,hash,rev,updated_by,updated_name,updated_at';
+  const ledgerOn = () => !!(LG && CC && st.mounted && st.open && modeOf(st.open) === 'sonik' && !st.open.preview);
+  const ledWho = (r) => (r.updated_name || r.updated_by || '?') + ' · ' + fmtT(r.updated_at);
+  // 원장과 지금 화면의 확정을 달마다 견준다 → st.led = {meta:{연-월:줄}, diff:[다른 달의 줄], miss:[원장에 없는 달], baseYm}. 표가 없으면 null
+  async function ledgerScan() {
+    const m = st.mounted;
+    if (!ledgerOn()) { st.led = null; renderBar(); return null; }
+    let meta = null;
+    try { const r = await sb.from('sk_confirmed').select(LED_COLS); if (!r.error) meta = r.data || []; } catch (_) { meta = null; }
+    if (st.mounted !== m) return null;
+    if (!meta) { st.led = null; renderBar(); return null; }
+    let db; try { db = m.bridge.buildDb(); } catch (_) { st.led = null; renderBar(); return null; }
+    const c = db.confirmed || {}, base = db.baseYm || '', by = {}, diff = [];
+    for (const r of meta) { by[r.ym] = r; if (base && !(r.ym < base)) continue; if ((await LG.hashOf(LG.month(c, r.ym), E.sha256)) !== r.hash) diff.push(r); }
+    if (st.mounted !== m) return null;
+    diff.sort((a, b) => (a.ym < b.ym ? -1 : 1));
+    st.led = { meta: by, diff, miss: LG.months(c).filter((ym) => (!base || ym < base) && !by[ym]), baseYm: base };
+    renderBar();
+    return st.led;
+  }
+  async function ledgerOpen(auto) {
+    const led = await ledgerScan();
+    if (!led || !led.diff.length || !auto || !st.open || st.open.report_at || !canWrite()) return; // 보고본·열람 권한·백업본은 묻지 않는다(단추는 보임)
+    if (!$('modal').hidden || saveFromEngine.busy) return; // 다른 창이 떠 있으면 끼어들지 않는다
+    ledgerReceive(true);
+  }
+  // 원장과 다른 달을 받아 온다: 차이 표 → 「받기」면 그 달들을 원장 값으로 바꿔 다시 계산(저장은 사용자가)
+  async function ledgerReceive(auto) {
+    if (!ledgerOn() || saveFromEngine.busy) return;
+    if (!st.led || !st.led.diff.length) { if (!auto) toast('공용 확정과 다른 달이 없습니다.'); return; }
+    const m = st.mounted, yms = st.led.diff.map((r) => r.ym);
+    saveFromEngine.busy = true; busy('공용 확정 받는 중…');
+    try {
+      const r = await sb.from('sk_confirmed').select(LED_COLS + ',data').in('ym', yms);
+      if (r.error) { toast('공용 확정을 읽지 못했습니다: ' + r.error.message, 7000); return; }
+      if (st.mounted !== m) return;
+      const rows = (r.data || []).slice().sort((a, b) => (a.ym < b.ym ? -1 : 1));
+      const db = m.bridge.buildDb(), mineC = db.confirmed || {}, ledC = JSON.parse(JSON.stringify(mineC));
+      rows.forEach((x) => LG.setMonth(ledC, x.ym, x.data));
+      const cc = CC.check(mineC, ledC); // 이 저장본 → 공용 확정
+      busy(null);
+      if (!cc) { st.led.diff = []; renderBar(); if (!auto) toast('공용 확정과 같습니다.'); return; }
+      if (!(await askLedger(cc, rows, auto))) { log('conf_recv_skip', st.open.id || null, yms.join(',')); if (auto) toast('이번엔 그대로 둡니다. 위 「⇩ 확정 받기」로 언제든 받을 수 있습니다.', 7000); return; }
+      if (st.mounted !== m) return;
+      busy('받은 확정으로 다시 계산하는 중…');
+      const ndb = Object.assign({}, m.bridge.buildDb(), { confirmed: ledC }); delete ndb.verify; // 받은 뒤 손익은 새로 계산(재현 확인 창 없음)
+      m.bridge.applyDb(ndb);
+      quietVerify(m.win, { diffs: [], skipped: [] });
+      const S2 = engS(m.win); if (MG && S2) MG.stamp(S2, false);
+      confRebase(); // 받은 값이 새 기준 → 저장할 때 이 칸들은 다시 묻지 않고, 원장에도 다시 올리지 않는다
+      log('conf_recv', st.open.id || null, yms.join(',') + ' ' + cc.note);
+      await ledgerScan();
+      toast('공용 확정 ' + rows.length + '개 달을 받았습니다. 「저장」해야 이 저장본에 남습니다.', 8000);
+    } catch (e) { toast('받은 확정을 넣지 못했습니다: ' + (e.message || e), 9000); }
+    finally { saveFromEngine.busy = false; busy(null); }
+  }
+  async function askLedger(cc, rows, auto) {
+    const MAXR = 40, lines = [];
+    cc.rows.slice(0, MAXR).forEach((r) => lines.push('<tr><td class="memo">' + esc(CC.label(r.path)) + '</td><td>' + esc(CC.fieldsText(r.fields, 'before')) + '</td><td><b>' + esc(CC.fieldsText(r.fields, 'after')) + '</b></td></tr>'));
+    cc.removed.slice(0, Math.max(0, MAXR - lines.length)).forEach((r) => lines.push('<tr><td class="memo">' + esc(CC.label(r.path)) + '</td><td>' + r.n + '칸</td><td><b>(없음)</b></td></tr>'));
+    const more = cc.rows.length + cc.removed.length - lines.length;
+    const added = cc.added.map((a) => '<li><b>' + esc(a.ym) + '</b> — ' + esc(a.where.join(', ')) + ' <span class="hint">(' + a.n + '칸)</span></li>').join('');
+    const who = rows.map((x) => '<li><b>' + esc(x.ym) + '</b> — 마지막 수정 ' + esc(ledWho(x)) + '</li>').join('');
+    const card = document.querySelector('#modal .modal-card'); card.classList.add('wide');
+    $('mOk').textContent = '받기'; $('mCancel').textContent = auto ? '이번엔 그대로' : '취소';
+    const p = ask('공용 확정과 다른 달 ' + rows.length + '개 — 확정 받기',
+      '<p>이 저장본의 확정 자료가 공용 확정과 다릅니다. 「받기」를 누르면 아래 달의 확정 자료를 공용 확정 값으로 바꾸고 추정월을 다시 계산합니다. <b>「저장」해야 이 저장본에 남습니다.</b></p>'
+      + (st.open && st.open.report_at ? '<p class="hint"><b>이 저장본은 보고본입니다.</b> 받으면 보고한 숫자와 달라질 수 있습니다.</p>' : '')
+      + '<ul class="ccadd">' + who + '</ul>'
+      + (lines.length ? '<p><b>값이 다른 곳 ' + (cc.rows.length + cc.removed.length) + '</b></p><div class="mgwrap"><table class="grid mg cc"><thead><tr><th>위치</th><th>이 저장본</th><th>공용 확정</th></tr></thead><tbody>' + lines.join('') + '</tbody></table></div>'
+        + (more > 0 ? '<p class="hint">외 ' + more + '곳</p>' : '') : '')
+      + (added ? '<p><b>이 저장본에 없는 달 ' + cc.added.length + '</b> <span class="hint">(공용 확정에만 있는 달)</span></p><ul class="ccadd">' + added + '</ul>' : '')
+      + '<p class="hint">' + (auto ? '「이번엔 그대로」를 누르면 바꾸지 않습니다. 다음에 열 때 다시 알려 드리고, 위 「⇩ 확정 받기」로 언제든 받을 수 있습니다.' : '「취소」하면 아무것도 바꾸지 않습니다.') + '</p>');
+    const tb = $('mBody').querySelector('table.cc tbody'); if (tb) labelGrid(tb);
+    const go = await p;
+    $('mOk').textContent = '확인'; $('mCancel').textContent = '취소'; card.classList.remove('wide');
+    return go;
+  }
+  // 원장 한 달 쓰기. 그사이 남이 고쳤으면(CONFLICT) make 로 다시 만들어 최대 3번. make(지금 원장 줄|null) → 넣을 자료 | null(올리지 않음)
+  async function ledgerPut(ym, make, snapId, note) {
+    for (let t = 0; ; t++) {
+      const cur = await sb.from('sk_confirmed').select('ym,data,rev').eq('ym', ym).maybeSingle();
+      if (cur.error) throw new Error(cur.error.message);
+      const data = make(cur.data || null);
+      if (!data) return 'skip';
+      const hash = await LG.hashOf(data, E.sha256);
+      const r = await sb.rpc('sk_confirmed_put', { p_ym: ym, p_data: data, p_hash: hash, p_expected_rev: cur.data ? cur.data.rev : 0, p_snapshot: snapId || null, p_note: note || '' });
+      if (!r.error) return 'ok';
+      if (/CONFLICT/.test(r.error.message) && t < 2) continue;
+      throw new Error(r.error.message);
+    }
+  }
+  // 저장 때: 내가 고친 확정 칸을 원장에 얹는다. 반환 = 안내 글(없으면 '')
+  async function ledgerPush(ch, snapId) {
+    if (!LG || !ch || (ch.mode || 'sonik') !== 'sonik') return '';
+    const by = LG.byMonth(ch.list, ch.baseYm), yms = Object.keys(by).sort();
+    if (!yms.length) return '';
+    const probe = await sb.from('sk_confirmed').select('ym').limit(1);
+    if (probe.error) return ''; // 표 없음 = 기능 꺼짐
+    const done = [], skip = [], bad = [];
+    for (const ym of yms) {
+      const isNew = CC.blank(LG.month(ch.conf0, ym)); // 전에는 없던 달(월 마감 업로드)
+      try {
+        const res = await ledgerPut(ym, (row) => (row ? LG.applyCells(JSON.parse(JSON.stringify(row.data || {})), by[ym]) : (isNew ? LG.month(ch.mine, ym) : null)), snapId, '저장 · ' + by[ym].length + '칸');
+        (res === 'ok' ? done : skip).push(ym);
+      } catch (e) { bad.push(ym + '(' + (e.message || e) + ')'); }
+    }
+    log('conf_push', snapId, '올림 ' + (done.join(',') || '없음') + (skip.length ? ' · 원장에 없는 달 ' + skip.join(',') : '') + (bad.length ? ' · 실패 ' + bad.join(',') : ''));
+    return (done.length ? '공용 확정 ' + done.length + '개 달(' + done.join(', ') + ')도 갱신했습니다.' : '')
+      + (skip.length ? ' ' + skip.join(', ') + ' 은 공용 확정에 아직 없는 달이라 올리지 않았습니다(관리자 「공용 확정 올리기」 필요).' : '')
+      + (bad.length ? ' 공용 확정 갱신 실패: ' + bad.join(', ') : '');
+  }
+  // 관리자: 지금 연 저장본의 확정을 원장으로 올린다(원장에 없는 달 + 원장과 다른 달을 통째로). 확정이 저장된 상태에서만
+  async function ledgerUpload() {
+    if (!ledgerOn() || saveFromEngine.busy) return;
+    if (!st.me || st.me.role !== 'admin') { toast('관리자만 할 수 있습니다.'); return; }
+    if (!st.open.id || st.open.backupOf) { toast('저장된 손익추정을 연 상태에서만 올릴 수 있습니다.', 6000); return; }
+    let cur = null; try { cur = st.mounted.bridge.buildDb(); } catch (_) { cur = null; }
+    if (!cur || st.conf0 == null || confChanges(cur)) { toast('확정 자료에 저장하지 않은 수정이 있습니다. 먼저 저장한 뒤 올리세요.', 7000); return; } // 올리는 값 = 저장된 확정(추정 입력만 고친 상태는 괜찮다)
+    const led = await ledgerScan();
+    if (!led) { toast('공용 확정 표가 아직 없습니다(서버 설정 030 실행 전).', 7000); return; }
+    const yms = led.miss.concat(led.diff.map((r) => r.ym)).sort();
+    if (!yms.length) { toast('공용 확정과 이 저장본의 확정이 이미 같습니다.'); return; }
+    const span = (a) => (a.length ? a[0] + (a.length > 1 ? ' ~ ' + a[a.length - 1] : '') + ' (' + a.length + '개 달)' : '없음');
+    const go = await ask('공용 확정 올리기',
+      '<p>지금 연 <b>' + esc(st.open.memo || st.open.base_ym) + '</b>의 확정 자료를 공용 확정으로 올립니다.</p>'
+      + '<ul class="ccadd"><li>공용 확정에 없어 새로 올릴 달: <b>' + esc(span(led.miss)) + '</b></li>'
+      + '<li>공용 확정과 달라 이 저장본 값으로 바꿀 달: <b>' + esc(span(led.diff.map((r) => r.ym))) + '</b>' + (led.diff.length ? '<br><span class="hint">' + led.diff.slice(0, 12).map((r) => esc(r.ym + ' — 마지막 수정 ' + ledWho(r))).join('<br>') + (led.diff.length > 12 ? '<br>외 ' + (led.diff.length - 12) + '개 달' : '') + '</span>' : '') + '</li></ul>'
+      + '<p class="hint">올린 뒤에는 다른 손익추정을 열 때 이 값과 다른 달이 있으면 「확정 받기」 알림이 뜹니다. 바꾸기 전 값은 달마다 최근 5개까지 서버에 남습니다.</p>');
+    if (!go) return;
+    saveFromEngine.busy = true; busy('공용 확정 올리는 중…');
+    const done = [], bad = [];
+    try {
+      const c = st.mounted.bridge.buildDb().confirmed || {};
+      for (const ym of yms) {
+        try { await ledgerPut(ym, () => LG.month(c, ym), st.open.id, '올리기 · ' + (st.open.memo || '')); done.push(ym); } catch (e) { bad.push(ym + '(' + (e.message || e) + ')'); }
+        busy('공용 확정 올리는 중… ' + (done.length + bad.length) + '/' + yms.length);
+      }
+      log('conf_seed', st.open.id, '올림 ' + done.length + '개 달' + (bad.length ? ' · 실패 ' + bad.join(',') : ''));
+    } finally { saveFromEngine.busy = false; busy(null); }
+    await ledgerScan();
+    toast('공용 확정 ' + done.length + '개 달을 올렸습니다.' + (bad.length ? ' 실패: ' + bad.join(', ') : ''), 9000);
   }
   // 저장 뒤 바뀐 게 있는지(hong 11/03): 엔진 자료(DB 내보내기와 같은 내용)에서 화면 위치 같은 보기 상태를 빼고 비교한다
   const VIEW_KEYS = ['_zone', '_zoneMode', '_siteMenu', '_zoneMenu', '_sub', '_sysLogReset', '_sysLogHideV2'];

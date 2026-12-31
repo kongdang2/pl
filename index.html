@@ -20,8 +20,10 @@
   <button id="btnLink" hidden title="이 사업계획이 이어받을 전년 손익추정을 다른 자료로 바꿉니다(바꾼 자료의 12월 값으로 1월 기초재고·손익시뮬레이션 기준도 다시 이어받을 수 있음). 같은 자료의 최신 값은 「⟳ 다시 받기」">🔗 전년 연동자료 변경</button>
   <button id="btnReq" hidden title="셀을 골라 메모를 달고 수정요청서로 묶습니다">✏️ 수정요청</button>
   <button id="btnMerge" class="warn" hidden>⤵ 반영</button>
+  <button id="btnLedger" class="warn" hidden>⇩ 확정 받기</button>
   <button id="btnSave" class="pri" hidden title="Ctrl+S와 같음">저장</button>
   <button id="btnSaveNew" class="more" hidden>새 버전으로 저장</button>
+  <button id="btnLedgerUp" class="more" hidden title="관리자: 지금 연 손익추정의 확정 자료를 공용 확정(모든 저장본이 맞춰 받는 기준)으로 올립니다">⤴ 공용 확정 올리기</button>
   <button id="btnOffline" class="more" hidden title="지금 화면(저장하지 않은 작업 포함)을 PC에서 바로 여는 HTML 한 파일로 받습니다">💾 오프라인 파일</button>
   <button id="btnZoom" hidden title="휴대폰: 엔진 화면을 폭에 맞춰 보기 / 원래 크기로 옆으로 밀어 보기">🔍 확대</button>
   <button id="btnBack" hidden>목록으로</button>
@@ -141,7 +143,7 @@
   try { v = (await (await fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim(); } catch (_) { v = String(Date.now()); }
   const q = '?v=' + encodeURIComponent(v);
   const css = document.getElementById('mainCss'); if (css) css.href = 'style.css' + q;
-  for (const f of ['config.js', 'engine-loader.js', 'request-mode.js', 'channel.js', 'office.js', 'bizplan-link.js', 'merge.js', 'confirmed-check.js', 'app.js']) {
+  for (const f of ['config.js', 'engine-loader.js', 'request-mode.js', 'channel.js', 'office.js', 'bizplan-link.js', 'merge.js', 'confirmed-check.js', 'confirmed-ledger.js', 'app.js']) {
     await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = f + q; s.onload = ok; s.onerror = bad; document.body.appendChild(s); });
   }
 })();
